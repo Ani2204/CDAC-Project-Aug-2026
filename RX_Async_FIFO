@@ -1,0 +1,68 @@
+module RX_Async_FIFO(output wire rx_fifo_full,rx_fifo_empty,output wire [7:0]rx_rdata,input wire [7:0]rx_wdata,input wire rx_wren,rx_rden,PCLK,UART_CLK,PRESET,UART_RESET);
+    //fifo mem 8 by 8
+    reg [7:0]fifomem[0:7];
+    reg [3:0]wrptr,rdptr;
+    wire [3:0]gwrptrsync,gwrptr,grdptr,grdptrsync,brd_ptr,bwr_ptr;
+    
+    //pointer conversions
+    assign gwrptr={
+        wrptr[3],
+        wrptr[3] ^ wrptr[2],
+        wrptr[2] ^ wrptr[1],
+        wrptr[1] ^ wrptr[0]};
+    
+    assign grdptr={
+        rdptr[3],
+        rdptr[3] ^ rdptr[2],
+        rdptr[2] ^ rdptr[1],
+        rdptr[1] ^ rdptr[0]};
+    
+    assign brd_ptr={
+        gwrptrsync[3],
+        ^gwrptrsync[3:2],
+        ^gwrptrsync[3:1],
+        ^gwrptrsync[3:0]};
+                    
+   assign bwr_ptr={
+        grdptrsync[3],
+        ^grdptrsync[3:2],
+        ^grdptrsync[3:1],
+        ^grdptrsync[3:0]};
+                    
+    //clock synchronosers instantiation
+    clocksync wptr(gwrptrsync,gwrptr,UART_CLK,UART_RESET);
+    clocksync rptr(grdptrsync,grdptr,PCLK,PRESET);
+    
+    //fifo implementation write pointer logic
+    always @(posedge UART_CLK or negedge UART_RESET) begin
+        if(!PRESET) begin
+            wrptr<=4'd0;
+        end
+        else if(rx_wren && !rx_fifo_full)
+            wrptr<=wrptr+1'b1;
+     end
+     
+     //fifo implementation read pointer logic
+      always @(posedge PCLK or negedge PRESET) begin
+        if(!PRESET) begin
+            rdptr<=4'd0;
+        end
+        else if(rx_rden && !rx_fifo_empty)
+            rdptr<=rdptr+1'b1;
+     end
+     
+     //fifo implementation write logic
+     always @(posedge UART_CLK) begin
+        if(rx_wren && !rx_fifo_full)
+            fifomem[wrptr[2:0]] <=rx_wdata ; 
+      end
+      
+      //fifo implementation read logic tx_rdata is kept combinantional so as to make design uniform for both async fifos
+      assign rx_rdata=(!rx_fifo_empty)?fifomem[rdptr[2:0]]:8'd0;
+      
+      
+      //flag generation logic
+      assign rx_fifo_full  = (brd_ptr[3] != wrptr[3]) && (brd_ptr[2:0] == wrptr[2:0]);
+      assign rx_fifo_empty = (bwr_ptr == rdptr);
+      
+endmodule
