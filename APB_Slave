@@ -1,0 +1,132 @@
+`define IDLE 2'b00
+`define SETUP 2'b01
+`define ACCESS 2'b11
+
+module apbslave(output reg [7:0]tx_wdata,PRDATA,
+                output reg PREADY,PSLVERR,tx_wren,rx_rden,
+                input wire PCLK,PRESET,PSEL,PENABLE,PWRITE,tx_fifo_full,rx_fifo_empty,PSTRB,
+                input wire [7:0]PWDATA,PADDR,rx_rdata);
+                reg [1:0]state,next_state;
+                reg [1:0]count;
+                always @(posedge PCLK or negedge PRESET) begin
+                    if(!PRESET) begin
+                        tx_wdata<=8'd0;
+                        PRDATA<=8'd0;
+                        tx_wren<=1'b0;
+                        rx_rden<=1'b0;
+                        state<=`IDLE;
+                        count<=2'b00;
+                    end
+                    else begin
+                        tx_wdata<=tx_wdata;
+                        PRDATA<=PRDATA;
+                        tx_wren<=1'b0;
+                        rx_rden<=1'b0;
+                        state<=next_state;
+                        
+                        if(next_state==`ACCESS) begin
+                            if(PWRITE) begin
+                                if(tx_fifo_full) begin
+                                    if(count==2'b11) begin
+                                        count<=2'b00;
+                                    end
+                                    else begin
+                                         count<=count+1'b1;
+                                    end
+                                end
+                                
+                                else begin
+                                    if(PSTRB) begin
+                                        tx_wren<=1'b1;
+                                        tx_wdata<=PWDATA;
+                                    end
+                                    else begin
+                                        tx_wren<=1'b0;
+                                        tx_wdata<=tx_wdata;
+                                    end
+                                end
+                            end
+                            else begin
+                                if(rx_fifo_empty)
+                                    if(count==2'b11) begin
+                                        count<=2'b00;
+                                    end
+                                    else begin
+                                        count<=count+'b1;
+                                    end
+                                 else begin
+                                    rx_rden<=1'b1;
+                                    PRDATA<=rx_rdata;
+                                 end
+                            end
+                        end
+                        
+                        else begin
+                            count<=2'b00;
+                        end
+                        
+                end
+               end
+                always @(*) begin
+                    PREADY=1'b0;
+                    PSLVERR=1'b0;
+                    if(state==`ACCESS) begin
+                        if(PWRITE) begin
+                            if(tx_fifo_full) begin
+                                if(count==2'b11) begin
+                                    PSLVERR=1'b1;
+                                    PREADY=1'b1;
+                                end
+                                else begin
+                                    PREADY=1'b0;
+                                end
+                            end
+                            else begin
+                                PREADY=1'b1;
+                            end
+                        end
+                        
+                        else begin
+                            if(rx_fifo_empty) begin
+                                if(count==2'b11) begin
+                                    PSLVERR=1'b1;
+                                    PREADY=1'b1;
+                                end
+                                else begin
+                                    PREADY=1'b0;
+                                end
+                            end
+                            else begin
+                                PREADY=1'b1;
+                            end
+                        end
+                    end
+                    case(state)
+                        `IDLE: begin
+                            if(PSEL && !PENABLE)
+                                next_state=`SETUP;
+                            else
+                                next_state=`IDLE;
+                        end
+                        
+                        `SETUP:begin
+                            if(PSEL && PENABLE)
+                                next_state=`ACCESS;
+                            else
+                                next_state=`IDLE;
+                        end
+                        
+                        `ACCESS:begin
+                            if(!PSEL)
+                                next_state=`IDLE;
+                            else if(PSEL && !PENABLE)
+                                next_state=`SETUP;
+                            else
+                                next_state=`ACCESS;
+                         end
+                         
+                        default:next_state=`IDLE;
+                    endcase
+                end
+               
+endmodule
