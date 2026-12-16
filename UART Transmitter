@@ -1,0 +1,121 @@
+module baudgenforuart(output reg baud_tick,input wire UART_CLK,UART_RESET);
+reg [13:0]tx_counter;
+reg [9:0]rx_counter;
+always @(posedge UART_CLK or negedge UART_RESET) begin
+    if(!UART_RESET) begin
+      tx_counter=14'd0;
+      baud_tick=1'b0;
+      end
+    else if(tx_counter==14'd10415) begin
+      tx_counter=14'd0;
+      baud_tick=1'b1;
+      end
+    else begin
+      tx_counter<=tx_counter+1'b1;
+      baud_tick=1'b0;
+      end
+ end
+endmodule
+
+
+`define IDLE   4'b0000
+`define START  4'b0001
+`define D0     4'b0010
+`define D1     4'b0011
+`define D2     4'b0100
+`define D3     4'b0101
+`define D4     4'b0110
+`define D5     4'b0111
+`define D6     4'b1000
+`define D7     4'b1001
+`define PARITY 4'b1010
+`define STOP   4'b1011
+
+module uarttransmit (output reg TXD,tx_rd_en,input wire UART_CLK,UART_RESET,tx_fifo_empty,input wire [7:0] tx_rdata);
+    wire       baud_tick;
+    wire       parity = ^tx_rdata;
+    reg  [3:0] state, next_state;
+
+    baudgenforuart baudrategen (baud_tick,UART_CLK,UART_RESET);
+
+    always @(posedge UART_CLK or negedge UART_RESET) begin
+        if (!UART_RESET)
+            state <= `IDLE;
+        else
+            state <= next_state;
+    end
+
+    always @(*) begin
+        TXD      = 1'b1;
+        tx_rd_en = 1'b0;
+
+        case (state)
+            `IDLE: begin
+                TXD = 1'b1;
+                if (!tx_fifo_empty) begin
+                    tx_rd_en   = 1'b1;
+                    next_state = `START;
+                end else begin
+                    next_state = `IDLE;
+                end
+            end
+
+            `START: begin
+                TXD = 1'b0;
+                next_state = baud_tick ? `D0 : `START;
+            end
+
+            `D0: begin
+                TXD = tx_rdata[0];
+                next_state = baud_tick ? `D1 : `D0;
+            end
+
+            `D1: begin
+                TXD = tx_rdata[1];
+                next_state = baud_tick ? `D2 : `D1;
+            end
+
+            `D2: begin
+                TXD = tx_rdata[2];
+                next_state = baud_tick ? `D3 : `D2;
+            end
+
+            `D3: begin
+                TXD = tx_rdata[3];
+                next_state = baud_tick ? `D4 : `D3;
+            end
+
+            `D4: begin
+                TXD = tx_rdata[4];
+                next_state = baud_tick ? `D5 : `D4;
+            end
+
+            `D5: begin
+                TXD = tx_rdata[5];
+                next_state = baud_tick ? `D6 : `D5;
+            end
+
+            `D6: begin
+                TXD = tx_rdata[6];
+                next_state = baud_tick ? `D7 : `D6;
+            end
+
+            `D7: begin
+                TXD = tx_rdata[7];
+                next_state = baud_tick ? `PARITY : `D7;
+            end
+
+            `PARITY: begin
+                TXD = parity;
+                next_state = baud_tick ? `STOP : `PARITY;
+            end
+
+            `STOP: begin
+                TXD = 1'b1;
+                next_state = baud_tick ? `IDLE : `STOP;
+            end
+
+            default: next_state = `IDLE;
+        endcase
+    end
+endmodule
